@@ -140,10 +140,12 @@ C
 c     integer estrd,ipt,wpt
       real msk(lx1,ly1,lz1,lelv)
       real gradu(lx1,ly1,lz1,3,3),wd(lx1,ly1,lz1,lelv)
+      real gradT(lx1,ly1,lz1,3),dTdn,twall,qwall,tloc
       real tau(3),norm(3),vsca,tauw
       real utau,rho,mu,lambda,cp,Pra,yp,tl,psp,Sc(ldimt-1)
       real ypmin,ypmax,ypave,vol,utmin,utmax,utave,tlmin,tlmax,tlave
-      real upmin,upmax,upave
+      real upmin,upmax,upave,tpmin,tpmax,tpave
+      real qnum,qden,qface,t_p,qmin,qmax,qave
       real up(3),umag,u_p
       real spmin(ldimt-1),spmax(ldimt-1),spave(ldimt-1)
       real glmin,glmax,glsum
@@ -212,6 +214,12 @@ C     initialize the variables AFTER the flags are set
       tlmin=1.0e10
       tlmax=-1.0e10
       tlave=0.0
+      tpmin=1.0e10
+      tpmax=-1.0e10
+      tpave=0.0
+      qmin=1.0e10
+      qmax=-1.0e10
+      qave=0.0
       do ifld=1,ldimt-1
         if(ifpsp(ifld))then
           spmin(ifld)=1.0e10
@@ -237,6 +245,10 @@ C     Now do the thing
      &          call gradm11(gradu(1,1,1,3,1)
      &                      ,gradu(1,1,1,3,2)
      &                      ,gradu(1,1,1,3,3),vz,e)
+              if(iftl)
+     &           call gradm11(gradT(1,1,1,1)
+     &                      ,gradT(1,1,1,2)
+     &                      ,gradT(1,1,1,3),t,e)
               ifgrad=.false.
             endif
             call backpts(i0,i1,j0,j1,k0,k1,isd) ! indices of GLL points 1 away from side isd
@@ -331,6 +343,29 @@ c               Evaluate T+
                   tlave=tlave+tl*bm1(i,j,k,e)
                 endif
 
+c               Evaluate T_p^+ more rigorously
+                if(iftl)then
+                 qnum=0.0
+                 qden=0.0
+                 call getSnormal(norm,i,j,k,isd,e)
+                 dTdn=gradT(i,j,k,1)*norm(1)
+     &             +gradT(i,j,k,2)*norm(2)
+     &             +gradT(i,j,k,3)*norm(3)
+                 qwall=lambda*dTdn
+                 qnum=qnum+qwall*bm1(i,j,k,e)
+                 qden=qden+bm1(i,j,k,e)
+                 qface = qnum/qden
+                 qmin=min(qmin,qface)
+                 qmax=max(qmax,qface)
+                 qave=qave+qface*bm1(i,j,k,e)
+                 twall=t(iw,jw,kw,e,1)
+                 tloc=t(i,j,k,e,1)
+                 t_p=(twall-tloc)*(rho*cp*utau)/qface
+                 tpmin=min(tpmin,t_p)
+                 tpmax=max(tpmax,t_p)
+                 tpave=tpave+t_p*bm1(i,j,k,e)
+                endif
+
 c               Evaluate phi+
                 do ifld=1,ldimt-1
                   if(ifpsp(ifld))then
@@ -369,6 +404,14 @@ c     get global min, max, and averages
         tlmax=glmax(tlmax,1)
         tlave=glsum(tlave,1)
         tlave=tlave/vol
+        tpmin=glmin(tpmin,1)
+        tpmax=glmax(tpmax,1)
+        tpave=glsum(tpave,1)
+        tpave=tpave/vol
+        qmin=glmin(qmin,1)
+        qmax=glmax(qmax,1)
+        qave=glsum(qave,1)
+        qave=qave/vol
       endif
       do ifld=1,ldimt-1
         if(ifpsp(ifld))then
@@ -385,6 +428,8 @@ c     write the data to the logfile
         write(*,255) 'u_p+',upmin,upmax,upave
         if(.not.if3d) write(*,255) 'u tau',utmin,utmax,utave
         if(iftl) write(*,255)'T_p+',tlmin,tlmax,tlave
+        if(iftl) write(*,255)'T_p+ updated',tpmin,tpmax,tpave
+        if(iftl) write(*,255) 'q_wall',qmin,qmax,qave
         do ifld=1,ldimt-1
           if(ifpsp(ifld)) then
             write(pname,'(a14,i1)') "PS_p+ ",ifld 
